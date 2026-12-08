@@ -822,7 +822,13 @@ void smk37_scan_read(void)
         if(kind==SMK37_FADER && id>=4) {
             static u16 centre[2];static u8 ready;
             unsigned bit=1U<<(id-4);
+#ifdef SMK37_MODEL_ELITE
+            /* Elite mod pot reads highest at rest; 639 is gl_prc full scale (1023*5>>3). */
+            if(id==5)value=639-value;
+#endif
             if(!(ready&bit)){centre[id-4]=value;ready|=bit;}
+            /* Mod has no spring: rest is the lowest reading seen, not the power-on position. */
+            if(id==5 && value<centre[1])centre[1]=value;
             int v=(int)value-centre[id-4];
             /* Pitch rests at centre; modulation rests at its lower stop. */
             if(id==4){if(v>-7&&v<7)v=0;v+=64;}
