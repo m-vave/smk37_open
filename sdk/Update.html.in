@@ -34,6 +34,7 @@
 .device-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 18px;padding:12px 16px;border:1px solid var(--control-line);border-radius:10px;background:var(--bg-card-hover);font-size:12px}.device-status strong{color:var(--text-primary)}.device-status span{color:var(--text-secondary);line-height:1.6}.device-status[data-state="pending"]{border-color:#95753c}.device-status[data-state="pending"] strong{color:#FDBA74}.device-status[data-state="verified"]{border-color:var(--accent-green)}.device-status[data-state="verified"] strong{color:#86EFAC}.preset-picker #sim-read-device{grid-column:1/-1}.sim-record-state{margin:8px 0;font-size:12px;color:var(--text-secondary)}
 
 /* Pro/Elite controls use one portable event mapping. */
+.ota-guide{margin:14px 0 18px;padding:15px 17px;border:1px solid var(--accent-cyan);border-radius:10px;background:linear-gradient(135deg,#11343a99,#29213b99);color:var(--text-primary);line-height:1.6}.ota-guide-title{display:block;margin-bottom:7px;font-size:14px;color:#a5f3fc}.ota-guide ol{margin:7px 0 0;padding-left:22px}.ota-guide li{margin:4px 0;color:var(--text-secondary)}.ota-guide li::marker{color:var(--accent-cyan);font-weight:700}.ota-guide-state{margin:10px 0 0;padding-top:9px;border-top:1px solid #67e8f955;color:var(--text-primary);font-weight:600}.ota-guide[data-state="ready"]{border-color:var(--accent-orange);background:linear-gradient(135deg,#4a2b1699,#29213b99)}.ota-guide[data-state="ready"] .ota-guide-title{color:#fed7aa}.ota-guide[data-state="pending"]{border-color:var(--accent-green)}.ota-guide[data-state="pending"] .ota-guide-title{color:#86efac}.ota-write-warning{margin:0 0 14px;padding:10px 13px;border-left:3px solid var(--accent-orange);background:#4a2b1633;color:#fed7aa;font-weight:600}
 .panel-button[data-button="16"].lit{background:var(--accent-cyan);color:var(--bg-primary);border-color:var(--accent-cyan)}
 .panel-button[data-button="17"].lit{background:linear-gradient(#923056,#6B2344);color:#fff;border-color:var(--accent-pink)}
 
@@ -144,6 +145,7 @@ main{max-width:1440px}
  .preset-home{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}.preset-home-head{grid-column:1;grid-row:1}.preset-picker{grid-column:1;grid-row:2/5}.preset-home .preset-hint{grid-column:1;grid-row:5;margin-top:8px}.preset-home .sim-selectors{grid-column:2;grid-row:1/3}.preset-home>.edit-shortcuts{grid-column:2;grid-row:3}.preset-home>.editor-more{grid-column:2;grid-row:4/6}
 }
 @media screen and (max-width:620px){.preset-home{display:block}.preset-home .sim-selectors{margin-top:14px}.preset-home-head{margin-bottom:12px}}
+.piano-key[data-computer-key]::after{content:attr(data-computer-key);position:absolute;top:18%;left:0;right:0;font:600 1cqw/1.2 Consolas,monospace;pointer-events:none;text-shadow:0 1px 2px #0005}.piano-key[data-computer-key]>i{left:75%}
 </style>
 <main>
 <header class="site-header"><div class="brand"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><path d="M4 16h4l3-9 5 18 5-18 3 9h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><b>SMK37 OPEN<span>M-VAVE</span></b></div><h1>工作台</h1><span id="release-version" class="release-badge"></span><label class="language-picker">Language / 语言 <select id="language" aria-label="Language / 语言"><option value="en">English</option><option value="zh-CN">简体中文</option></select></label><button id="about-open" class="about-button" aria-haspopup="dialog" aria-controls="about-dialog">关于</button></header>
@@ -183,11 +185,12 @@ main{max-width:1440px}
 })();
 </script>
 <section id="tab-sim" role="tabpanel" aria-labelledby="mode-sim">
+<div id="sim-storage-recovery" class="device-status" role="alert" hidden><p>本地存档无法读取，原数据未被覆盖。请先下载原始存档备份，再联系支持恢复。</p><button id="sim-storage-download">下载原始存档备份</button></div>
 <div class="workspace">
 <aside class="preset-home" aria-label="预设与常用操作">
 <div class="preset-home-head"><small>当前工程</small><strong id="sim-current-project" aria-live="polite">正在载入…</strong><span id="sim-project-note"></span></div>
-<div class="preset-picker"><label class="preset-main">内置预设<select id="sim-factory" data-sim disabled aria-label="选择内置预设，选择后载入"></select></label><div class="preset-navigation"><button id="sim-preset-prev" data-sim disabled aria-label="上一个预设">← 上一个</button><button id="sim-preset-next" data-sim disabled aria-label="下一个预设">下一个 →</button></div><button id="sim-play-control" class="primary" data-sim disabled aria-pressed="false">播放</button><button id="sim-save-device" class="primary" data-sim disabled>保存到设备</button><details class="save-options"><summary>读取与保存</summary><div class="sim-file-row"><button id="sim-read-device" data-sim disabled>读取设备项目</button><button id="sim-save-control" data-sim disabled>存到此浏览器</button><button id="sim-factory-export" data-sim disabled>导出所选预设</button></div></details></div>
-<p class="sim-help preset-hint">切换预设前请保存修改。</p>
+<div class="preset-picker"><label class="preset-main">内置预设<select id="sim-factory" data-sim disabled aria-label="选择内置预设"></select></label><div class="preset-navigation"><button id="sim-preset-prev" data-sim disabled aria-label="上一个预设">← 上一个</button><button id="sim-preset-next" data-sim disabled aria-label="下一个预设">下一个 →</button></div><button id="sim-play-control" class="primary" data-sim disabled aria-pressed="false">播放</button><button id="sim-save-device" class="primary" data-sim disabled>保存到设备</button><details class="save-options"><summary>读取与保存</summary><div class="sim-file-row"><button id="sim-read-device" data-sim disabled>读取设备项目</button><button id="sim-save-control" data-sim disabled>存到此浏览器</button><button id="sim-factory-export" data-sim disabled>导出所选预设</button></div></details></div>
+<p class="sim-help preset-hint">有未保存修改时，网页切换预设会先确认；取消可保留当前项目。</p>
 <div class="sim-selectors"><label>当前轨道<select id="sim-track" data-sim disabled aria-label="仿真轨道"></select></label><label>音源类型<select id="sim-source" data-sim disabled aria-label="仿真音源类型"></select></label></div>
 
 <div class="edit-shortcuts"><button data-sim data-sim-page="15" disabled>当前轨音色</button><button data-sim data-sim-page="1" disabled>步进编曲</button><button data-sim data-sim-page="6" disabled>混音</button><button data-sim data-sim-page="10" disabled>轨道效果</button></div>
@@ -208,6 +211,7 @@ main{max-width:1440px}
 </div></div>
 <p class="quiet-note">SMK37 Pro / Elite · 37 keys · 16 pads · 8 encoders · 4 faders. FADER BANK: tracks 1–4 / 5–8, with pickup. SHIFT + ENV: LFO; SHIFT + HOME / SRC: source; SHIFT + SEQ: MIDI channels; SHIFT + Pads: track / mute.</p><div class="panel-caption"><span>旋钮可拖动或滚轮调节，LCD 数值可点击编辑。</span><a href="#manual-panel">操作说明</a></div>
 <details class="quick-start"><summary>先掌握这三步</summary><ol><li>演奏：短按 PAD / STEP 进入或退出 Pad 乐器。默认 KEY 为轨道 1／通道 1，PAD 为轨道 8／通道 10；SELECT 和 OCT 只调整当前操作的乐器。</li><li>改音色：短按 EDIT，转 K1–K4；换音源用 SHIFT + HOME，Pad 1–6 或 K1 选择，SAVE 应用。</li><li>做节奏：SHIFT + PAD / STEP 切换步进编辑，Pad 开关步，PLAY 播放；SAVE 选槽后再按一次保存。</li></ol><p>Pad 触后跟随 Pad 通道；DX7 响应为颤音。网页中按住 Pad 向上拖动可试听触后，支持压力的触控笔可直接按压。</p><p>推子显示 UP TO／DOWN TO 时，按提示移动到目标值后才接管，不会突然跳变音量。F1–F4 是推子编号，T1–T8 是控制的轨道。</p></details>
+<p class="sim-help">电脑键盘共 27 个音：Z–M 为 F3–E4，Q–O 为 F4–G5，数字键与 S、D、F、H、J 对应黑键。两款工作台映射相同；OCT 会改变音高，鼓与采样按各自映射演奏。</p><p class="sim-help">SMK37 屏幕上的 37 个琴键均可鼠标或触屏演奏；电脑快捷键覆盖中间的 27 个音。</p>
 <p id="sim-status" class="sim-status" role="status" aria-live="polite">正在载入…</p>
 <small id="sim-storage-warning" role="status" hidden>浏览器未允许保存本地存档；请导出项目文件保留编辑。</small>
 </div></div>
@@ -220,6 +224,8 @@ main{max-width:1440px}
 </section>
 <section id="tab-update" role="tabpanel" aria-labelledby="mode-update" hidden>
 <h2>更新固件</h2><p id="update-intro">正在校验本页内置固件。请连接 SMK37 OPEN 的 USB-MIDI 接口。</p>
+<div id="ota-help" class="ota-guide" role="note" data-state="normal"><strong id="ota-guide-title" class="ota-guide-title">OTA 模式操作</strong><ol><li>保持设备通电。</li><li>进入 OTA 后，关闭当前标签页，再重新打开这个网址。</li><li>点击“连接设备”，确认型号后开始烧录。</li></ol><p id="ota-guide-state" class="ota-guide-state" role="status">进入 OTA 后，页面会提示下一步。</p></div>
+<p id="ota-write-warning" class="ota-write-warning" role="alert" hidden>写入进行中，请保持此网页打开、设备通电和 USB 连接；离开网页会中断升级。</p>
 <dl><dt>固件</dt><dd id="profile">正在校验…</dd><dt>版本</dt><dd id="firmware-version"></dd></dl>
 <details class="technical-details"><summary>固件详情</summary><dl><dt>文件大小</dt><dd id="size"></dd><dt>构建编号</dt><dd><code id="version"></code></dd></dl></details>
 <label class="update-choice"><input id="backup" type="checkbox"> 已保存需要保留的音色、工程和采样</label>
@@ -304,19 +310,19 @@ main{max-width:1440px}
 <article id="manual-start" class="manual-chapter" tabindex="-1"><h3>01 · 三分钟上手</h3>
 <p>网页顶部和实机开机画面显示版本；HOME 显示 Pad 当前是演奏还是步进模式。开机动画约 1 秒，按键或旋钮可跳过；开机不会自动播放。</p>
 <p>SMK37 OPEN 有 <strong>8 条轨道、6 种音源、16 个内置工程</strong>。每轨支持 16、32、48 或 64 步；常用操作使用单键，完整细调放在长按菜单和网页里。</p>
-<ol><li><strong>准备试听。</strong>实机把 MASTER 放在适中的位置；网页点琴键或播放即可发声，无需额外开关。</li><li><strong>先听一个预设。</strong>在 HOME 总览直接转 PRESETS 切换整套预设，按 PLAY 播放。也可按 HOME 打开列表，转 PRESETS／SELECT 直接载入，PLAY 载入播放。SAVE 打开项目保存，打击垫 1–16 也能直接选对应预设。</li><li><strong>改声音。</strong>回总览后 SELECT 选轨，短按 EDIT 进入常用参数；在 EDIT 页转 PRESETS 换当前轨音色，再按 EDIT 返回。想换音源，在总览转 PAGE 或 K2，SAVE 应用。</li><li><strong>改节奏。</strong>按 SEQ，基础页 K3 选音符或鼓声部，打击垫开关步；PRESETS 选步，OCT−／OCT+ 翻页。PAGE 翻底部参数页，细节和节奏直接可调。</li><li><strong>调平衡。</strong>按 MIX 进入混音，打击垫 1–8 静音、9–16 独奏；SELECT 选轨，K1–K4 调四轨音量。再按 MIX 或 HOME 返回。</li><li><strong>保存。</strong>按 SAVE，SELECT 选 USER 槽，再按 SAVE 保存；覆盖其他已有槽会提示确认，成功后自动返回。</li></ol>
+<ol><li><strong>准备试听。</strong>实机把 MASTER 放在适中的位置；网页点琴键或播放即可发声，无需额外开关。</li><li><strong>先听一个预设。</strong>在 HOME 总览转 PRESETS 选择整套预设，也可按 HOME 打开列表，用 PRESETS／SELECT 或打击垫 1–16 选择。有未保存修改时需按 PLAY 确认替换并播放，HOME 取消，SAVE 保存原项目。</li><li><strong>改声音。</strong>回总览后 SELECT 选轨，短按 EDIT 进入常用参数；在 EDIT 页转 PRESETS 换当前轨音色，再按 EDIT 返回。想换音源，在总览转 PAGE 或 K2，SAVE 应用。</li><li><strong>改节奏。</strong>按 SEQ，基础页 K3 选音符或鼓声部，打击垫开关步；PRESETS 选步，OCT−／OCT+ 翻页。PAGE 翻底部参数页，细节和节奏直接可调。</li><li><strong>调平衡。</strong>按 MIX 进入混音，打击垫 1–8 静音、9–16 独奏；SELECT 选轨，K1–K4 调四轨音量。再按 MIX 或 HOME 返回。</li><li><strong>保存。</strong>按 SAVE，SELECT 选 USER 槽，再按 SAVE 保存；覆盖其他已有槽会提示确认，成功后自动返回。</li></ol>
 <p class="manual-note">网页顶部“保存到设备”可直接选槽保存；“存到此浏览器”只存本机浏览器；“导出项目文件”生成电脑备份。实机 SAVE 保存到设备槽。</p></article>
 <article id="manual-panel" class="manual-chapter" tabindex="-1"><h3>02 · 面板与快捷键</h3>
 <div class="manual-table"><table><thead><tr><th scope="col">操作</th><th scope="col">用途</th></tr></thead><tbody>
 <tr><td>HOME</td><td>从编辑页回八轨总览；已经在总览时打开预设，再按取消。</td></tr>
 <tr><td>SELECT</td><td>总览、常用音色、步进和混音页选轨；完整细调页翻参数页；菜单选项目。</td></tr>
-<tr><td>PRESETS</td><td>总览直接切换整套工程预设；EDIT 页选当前轨音色；预设列表选工程；SEQ 选步；808／采样编辑页选声部；SAVE 页选存档槽。</td></tr>
+<tr><td>PRESETS</td><td>总览选整套工程预设，有未保存修改时需确认；EDIT 页选当前轨音色；预设列表选工程；SEQ 选步；808／采样编辑页选声部；SAVE 页选存档槽。</td></tr>
 <tr><td>PAGE</td><td>总览选择合成引擎，SAVE 应用、HOME 取消；SEQ／ARP／FX 翻参数页；音色编辑页调算法或音色参数。</td></tr>
 <tr><td>K1 / K2 / K3 / K4</td><td>总览：音量／音源／步位置／速度。SEQ 基础页：音量／步位置／音高或鼓声部／速度。其他页看屏幕底部标签。</td></tr>
 <tr><td>EDIT 短按／长按</td><td>短按进入或退出常用参数；长按约 0.6 秒进入完整细调。非 FM 音源的常用页只显示第一组参数，细调页用 SELECT 翻页。</td></tr>
 <tr><td>SEQ 短按／长按</td><td>短按进入步进，再按回 BASIC 并恢复播放跟随。PAGE 翻参数页；长按约 0.6 秒打开复制／粘贴、清空、重复、撤销及其他操作。</td></tr>
 <tr><td>MIX</td><td>单按进入／退出混音。打击垫 1–8 静音、9–16 独奏，无需一直按住 MIX。</td></tr>
-<tr><td>PLAY / REC</td><td>播放／暂停／续播；音乐页开关音符录入。预设页的 PLAY 为载入并播放，切换预设不弹确认。</td></tr>
+<tr><td>PLAY / REC</td><td>播放／暂停／续播；音乐页开关音符录入。预设页的 PLAY 会确认替换当前工作区，并载入所选预设播放。</td></tr>
 <tr><td>SAVE</td><td>打开保存页，再按保存；菜单中用于执行／确认。HOME 取消。</td></tr>
 <tr><td>OCT− / OCT+</td><td>步进页翻 16 步；演奏时上下移调八度。</td></tr>
 <tr><td>ENV / SHIFT + ENV / FX / SCL</td><td>ENV 打开当前音源包络；SHIFT + ENV 打开当前轨调制；FX 按轨调混响和延迟，SCL 进入缩放细调。</td></tr>
@@ -360,7 +366,7 @@ main{max-width:1440px}
 </article>
 <article id="manual-project" class="manual-chapter" tabindex="-1"><h3>06 · 保存与文件</h3>
 <p class="manual-note"><strong>工作区 ≠ 已保存项目。</strong>实机未保存的编辑只在内存中，重新开机或载入其他项目会丢失。网页与实机各有自己的存档；“保存到设备”会完成传输、写入槽位和读回校验。</p>
-<h4>预设与保存分开操作</h4><p>PROJECT 轨的音色修改随项目保存；LIVE 轨的音色修改请导出轨道音色，DX7 也可存入独立库。项目备份不包含独立音色库和采样音频。</p><p><strong>直接切换：</strong>在 HOME 总览转 PRESETS 即可切整套预设，屏幕显示当前工程名称；播放中切换会继续播放，停止时切换保持停止。切换直接生效，不提示保存。单轨音色在 EDIT 页用 PRESETS 选择。</p><p><strong>浏览列表：</strong>总览按 HOME 打开预设，K1 向右选 FACTORY（16 个内置工程）、向左选 USER（16 个用户槽）。PRESETS／SELECT 直接载入对应编号，PLAY 载入并播放，SAVE 打开项目保存；打击垫 1–16 直接选编号并沿用之前的播放状态。空 USER 槽会提示，不替换当前项目。</p><p>切换预设会直接替换当前工作区，包括未保存的修改；想保留修改时，先按 SAVE 保存。官方工程只读，编辑后请存入 USER。</p><p><strong>保存：</strong>SAVE 打开保存页，SELECT／PRESETS 选 USER 槽，K1 选名称字符、K2 改字符；再按 SAVE 写入。覆盖其他已有槽须再按 SAVE 确认，成功后自动回原页面，HOME 取消。当前槽直接更新。标题星号表示未保存。</p>
+<h4>预设与保存分开操作</h4><p>PROJECT 轨的音色修改随项目保存；LIVE 轨的音色修改请导出轨道音色，DX7 也可存入独立库。项目备份不包含独立音色库和采样音频。</p><p><strong>直接切换：</strong>在 HOME 总览转 PRESETS 选择整套预设。工作区没有修改时直接载入；有未保存修改时先打开预览列表，按 PLAY 确认替换并播放，HOME 取消，SAVE 保存原项目。单轨音色在 EDIT 页用 PRESETS 选择。</p><p><strong>浏览列表：</strong>总览按 HOME 打开预设，K1 向右选 FACTORY（16 个内置工程）、向左选 USER（16 个用户槽）。PRESETS／SELECT 或打击垫 1–16 选择编号；工作区没有修改时直接载入并保持播放状态，有修改时等待 PLAY 确认。PLAY 载入并播放，SAVE 打开项目保存。空 USER 槽会提示，不替换当前项目。</p><p>有未保存修改时，旋钮和打击垫只选择预设，不会替换工作区；按 PLAY 才确认替换。网页预设按钮会弹出确认。想保留修改时先按 SAVE 保存，官方工程编辑后请存入 USER。</p><p><strong>保存：</strong>SAVE 打开保存页，SELECT／PRESETS 选 USER 槽，K1 选名称字符、K2 改字符；再按 SAVE 写入。覆盖其他已有槽须再按 SAVE 确认，成功后自动回原页面，HOME 取消。当前槽直接更新。标题星号表示未保存。</p>
 <p>顶部状态区区分浏览器试听、设备连接和未写入的网页修改。连接不会自动读取或同步；点常用区“读取设备项目”替换网页工作区，误操作可用 HOME＋SAVE 撤销。保存并读回校验一致后才显示已写入；仅存到浏览器不代表写入设备。实机旋钮修改后，请重新读取。</p><p>项目保存各轨 ARP 开关与参数；采样音频须另备份采样库。</p>
 <h4>把网页作品放入 SMK37 OPEN</h4><ol><li>用 USB 数据线连接 SMK37 OPEN；在网页完成编辑，点顶部“保存到设备”。</li><li>允许浏览器 MIDI／SysEx，选择目标槽位，点击“保存并校验”。已有槽位内容会被替换。</li><li>看到“读回校验通过”再断开设备。重启后可在 USER 列表载入对应槽；不需要另外按实机 SAVE。</li></ol>
 <p>“读取设备项目”把当前实机工作区带入仿真；“恢复到工作区”也不会自动覆盖设备槽。网页的 SAVE 写入浏览器本地槽，清理浏览器数据会删除这些存档，重要作品请导出。</p>
@@ -457,7 +463,23 @@ main{max-width:1440px}
   }));
   window.addEventListener('hashchange',()=>openChapter(location.hash.slice(1)));
   openChapter(location.hash.slice(1));
-  let pkg,openPkg,stockPkg,updater,library,voices=[],projectBytes,timbreBytes,libraryReady=false,connected=false,busy=false,writing=false,finishingUpdate=false,same=false,migration=false,forceSuggested=false,updateResult='',watchedAccess,midiRequest;
+  window.name='smk37-open-main';
+  const migrationResumeKey='smk37-open-migration-resume',isIsolatedFrame=window.top!==window;
+  const migrationStorages=()=>['localStorage','sessionStorage'].map(name=>{try{return globalThis[name];}catch(error){return null;}}).filter(Boolean);
+  const readMigrationResume=()=>{
+    for(const storage of migrationStorages()){
+      try{
+        const raw=storage.getItem(migrationResumeKey),value=raw&&JSON.parse(raw);
+        if(value&&value.kind==='open'&&Number.isFinite(value.startedAt)&&Date.now()-value.startedAt<10*60*1000)return value;
+        if(raw)storage.removeItem(migrationResumeKey);
+      }catch(error){}
+    }
+    return null;
+  };
+  let pendingMigrationResume=readMigrationResume();
+  function storeMigrationResume(resume){for(const storage of migrationStorages())try{storage.setItem(migrationResumeKey,JSON.stringify(resume));}catch(error){}pendingMigrationResume=resume;}
+  function clearMigrationResume(){pendingMigrationResume=null;for(const storage of migrationStorages())try{storage.removeItem(migrationResumeKey);}catch(error){}}
+  let pkg,openPkg,stockPkg,updater,library,voices=[],projectBytes,timbreBytes,libraryReady=false,connected=false,busy=false,writing=false,finishingUpdate=false,same=false,migration=false,forceSuggested=false,updateResult='',watchedAccess,midiRequest,midiFrame,migrationReloadTimer,migrationReloadPopup;
   let connecting;
   function beginConnection(){
     const controller=new AbortController();
@@ -475,7 +497,27 @@ main{max-width:1440px}
     if(connecting===attempt)connecting=undefined;
   }
   function cancelConnection(){connecting?.controller.abort(Error('已取消连接。'));}
-  async function requestMidiAccess(report=status,signal) {
+  async function isolatedMidiAccess(signal) {
+    signal?.throwIfAborted();
+    const frame=document.createElement('iframe');
+    frame.src=new URL('/',location.href).href;frame.hidden=true;frame.setAttribute('aria-hidden','true');
+    let timer,onLoad,onError;
+    try {
+      await FM1Web.abortable(new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(Error('MIDI reconnect page initialization timed out')),10000);
+        onLoad=resolve;onError=()=>reject(Error('MIDI reconnect page initialization failed'));
+        frame.addEventListener('load',onLoad,{once:true});frame.addEventListener('error',onError,{once:true});
+        document.body.append(frame);
+      }),signal);
+      clearTimeout(timer);signal?.throwIfAborted();
+      const access=await FM1Web.abortable(frame.contentWindow.navigator.requestMIDIAccess({sysex:true}),signal);
+      signal?.throwIfAborted();
+      if(!access.sysexEnabled)throw Error('Please allow browser MIDI / SysEx access');
+      const old=midiFrame;midiFrame=frame;old?.remove();return access;
+    } catch(error) { frame.remove();throw error; }
+    finally {clearTimeout(timer);frame.removeEventListener('load',onLoad);frame.removeEventListener('error',onError);}
+  }
+  async function requestMidiAccess(report=status,signal,{fresh=false,isolated=false}={}) {
     signal?.throwIfAborted();
     if(!navigator.requestMIDIAccess)throw Error('当前浏览器不支持 Web MIDI，请使用电脑 Chrome 或 Edge');
     let finished=false;
@@ -483,8 +525,11 @@ main{max-width:1440px}
     navigator.permissions?.query({name:'midi',sysex:true}).then(result=>{
       if(!finished&&result.state==='granted')report('MIDI 权限已允许，正在等待浏览器初始化设备端口…');
     }).catch(()=>{});
+    if(fresh)midiRequest=undefined;
     if(!midiRequest){
-      const pending=navigator.requestMIDIAccess({sysex:true}).then(access=>{
+      // Local files have opaque origins, so their iframe cannot supply MIDI.
+      const useFrame=isolated&&location.protocol!=='file:';
+      const pending=(useFrame?isolatedMidiAccess(signal):navigator.requestMIDIAccess({sysex:true})).then(access=>{
         if(!access.sysexEnabled)throw Error('请允许浏览器使用 MIDI / SysEx');return access;
       });
       midiRequest=pending;
@@ -506,7 +551,7 @@ main{max-width:1440px}
   }
   const enable=()=>{
     const locked=busy||finishingUpdate||SMK37Boot.blocked;
-    $('connect').disabled=locked||!pkg||!navigator.requestMIDIAccess; $('install').disabled=locked||!connected||migration||!updater?.link||updater.link.lost||same||!$('backup').checked; $('backup').disabled=locked||!pkg;
+    $('connect').disabled=locked||updateResult==='reopen'||!pkg||!navigator.requestMIDIAccess; $('install').disabled=locked||!connected||migration||!updater?.link||updater.link.lost||same||!$('backup').checked; $('backup').disabled=locked||!pkg;
     $('force-update').disabled=locked||!pkg||pkg.kind==='stock';
     $('stock-restore').disabled=locked||!openPkg||!FM1_PACKAGE?.stock;
     $('stock-restore').hidden=pkg?.kind==='stock';$('open-firmware').hidden=pkg?.kind!=='stock';
@@ -515,7 +560,7 @@ main{max-width:1440px}
     $('sample-check').disabled=locked;
     $('force-activate').hidden=!forceSuggested||$('force-update').checked;
     $('force-activate').disabled=locked||!pkg;
-    FM1I18n.text($('update-next'),SMK37Boot.blocked?'页面资源不完整，请重新载入。':!pkg?'':finishingUpdate?'固件已更新，正在检查采样区…':busy?'设备操作进行中，请稍候。':updateResult==='stock'?'原厂固件与资源已恢复，读回校验通过。请重新开机后使用。':updateResult==='ready'?
+    FM1I18n.text($('update-next'),SMK37Boot.blocked?'页面资源不完整，请重新载入。':!pkg?'':finishingUpdate?'固件已更新，正在检查采样区…':busy?'设备操作进行中，请稍候。':updateResult==='reopen'?'下一步：保持设备通电，关闭此标签页并重新打开本网址。':pendingMigrationResume?'下一步：点击“连接设备”检查当前模式。':updateResult==='stock'?'原厂固件与资源已恢复，读回校验通过。请重新开机后使用。':updateResult==='ready'?
       '更新已完成，可以开始使用 SMK37 OPEN，无需再次烧录。':updateResult==='samples'?
       '采样区尚未就绪：可重新检查；若提示校验失败，请在“项目与音色 → 8 槽采样库”恢复备份或确认写入内置库，无需重刷固件。':updateResult==='checked'?
       '采样区检查完成；已有有效采样保留，空采样区已补齐内置库。':!connected||migration?
@@ -524,7 +569,7 @@ main{max-width:1440px}
       '下一步：点击“强制烧录”，阅读并确认兼容风险。':'下一步：点击“开始更新”。');
     FM1I18n.text($('install'),pkg?.kind==='stock'?'刷入原厂 V16':$('force-update').checked?'强制烧录':'开始更新');
     $('library-connect').disabled=locked||!navigator.requestMIDIAccess;
-    $('quick-connect').disabled=!connecting&&(locked||!navigator.requestMIDIAccess||(!$('tab-update').hidden&&!pkg));
+    $('quick-connect').disabled=!connecting&&(locked||!navigator.requestMIDIAccess||(!$('tab-update').hidden&&(!pkg||updateResult==='reopen')));
     FM1I18n.text($('quick-connect'),connecting?'取消连接':'连接设备');
     const disconnected=!library?.link||library.link.lost;
     const unavailable=locked||disconnected||!libraryReady;
@@ -544,6 +589,8 @@ main{max-width:1440px}
   document.addEventListener('fm1-view-change',enable);
   document.addEventListener('smk37-script-error',enable);
   const status=(text,progress)=>{ FM1I18n.text($('status'),text); if(progress===null)$('progress').removeAttribute('value');else if(progress!==undefined)$('progress').value=progress; };
+  const otaGuide=(state,text)=>{const box=$('ota-help');box.dataset.state=state;FM1I18n.text($('ota-guide-state'),text);};
+  const writeWarning=visible=>{$('ota-write-warning').hidden=!visible;};
   function clearUpdateConnection(text){
     connected=false;same=false;migration=false;forceSuggested=false;updateResult='';
     $('device-identity').textContent='';FM1I18n.text($('error'),'');status(text,0);
@@ -571,7 +618,24 @@ main{max-width:1440px}
   $('force-update').addEventListener('change',()=>setForceMode($('force-update').checked));
   $('patch-track').addEventListener('change',enable);
   $('bank-track').addEventListener('change',enable);
-  window.addEventListener('beforeunload',event=>{if(writing){event.preventDefault();event.returnValue='';}});
+  function clearMigrationWatchdog(){
+    if(migrationReloadTimer){clearTimeout(migrationReloadTimer);migrationReloadTimer=undefined;}
+    if(migrationReloadPopup&&!migrationReloadPopup.closed){try{migrationReloadPopup.close();}catch(error){}}
+    migrationReloadPopup=undefined;
+  }
+  function primeMigrationWatchdog(){
+    // The migration protocol owns the USB reset boundary. A timer-driven
+    // popup reload can fire before V16 has entered its Loader and abort the
+    // first migration attempt, so do not start a second navigation path.
+  }
+  function armMigrationWatchdog(){
+    if(migrationReloadTimer){clearTimeout(migrationReloadTimer);migrationReloadTimer=undefined;}
+    if(pkg?.kind==='stock'||!updater?.identity)return;
+    const resume={kind:'open',identity:updater.identity,model:pkg.model,build_id:pkg.build_id,startedAt:Date.now()};
+    storeMigrationResume(resume);
+  }
+  window.addEventListener('beforeunload',event=>{if(writing&&!window.__smk37MigrationReload){event.preventDefault();event.returnValue='';}});
+  window.addEventListener('pagehide',()=>{if(!writing||!pkg||pkg.kind==='stock')return;storeMigrationResume({kind:'open',identity:updater?.identity,model:pkg.model,build_id:pkg.build_id,startedAt:Date.now()});});
   function showConnectionDetails(diagnostics){
     const box=$('connection-details');box.hidden=!diagnostics;box.open=!!diagnostics;
     for(const kind of ['inputs','outputs','identities','expected','attempts']){
@@ -597,11 +661,38 @@ main{max-width:1440px}
     try {
       if(library){libraryReady=false;await library.disconnect();message('已切换到网页烧录；使用项目库时请重新连接。');}
       if(updater)await updater.disconnect();
-      const access=await requestMidiAccess(report,signal);
+      // A stock restore followed by Open migration must not reuse the
+      // MIDIAccess promise from the previous firmware/port enumeration.
+      const access=await requestMidiAccess(report,signal,{fresh:true,isolated:true});
       watch(access);
+      const prepareMigrationReload=async info=>{
+        if(pkg.kind==='stock'||isIsolatedFrame)return false;
+        const startedAt=Date.now();
+        try {
+          const resume={kind:'open',...info,startedAt};
+          storeMigrationResume(resume);
+        } catch(error) { return false; }
+        otaGuide('ready','已进入 OTA 模式：保持设备通电，关闭当前标签页，再重新打开这个网址。');
+        status('OTA 模式已就绪，请重新打开网页。',0);
+        return true;
+      };
       updater=new FM1Web.Updater(access,pkg,(text,value)=>status(
         pkg.kind!=='stock'&&value===100?'固件已写入，正在检查采样区…':text,
-        pkg.kind!=='stock'&&typeof value==='number'?value*0.8:value));
+        pkg.kind!=='stock'&&typeof value==='number'?value*0.8:value),{
+          refreshAccess:async()=>{
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(Error('MIDI 重连刷新超时')),3000);
+            const reopen=Date.now()-(updater?.lastIsolatedAccess||0)>=1000;
+            try {
+              const next=await requestMidiAccess(report,controller.signal,{fresh:reopen,isolated:reopen});
+              if(reopen&&updater)updater.lastIsolatedAccess=Date.now();
+              watch(next);return next;
+            }
+            finally {clearTimeout(timer);}
+          },
+          onMigrationDisconnect:prepareMigrationReload,
+          onMigrationReady:prepareMigrationReload,
+          fastMigrationReload:true
+        });
       attemptUpdater=updater;
       const device=await updater.connect({force:$('force-update').checked,signal}); connected=true;same=!!device.same;migration=!!device.migration;forceSuggested=migration;
       $('device-identity').textContent=device.identity;
@@ -609,6 +700,7 @@ main{max-width:1440px}
       connectionNotice=undefined;
     }catch(error){connectionNotice={message:error.message,failed:true};showConnectionDetails(attemptUpdater?.diagnostics);forceSuggested=error.code==='FIRMWARE_MISMATCH';FM1I18n.text($('error'),error.message);status('尚未连接');if(error.identity)$('device-identity').textContent=error.identity;}
     finally{await endConnection(attempt);busy=false;enable();}
+    return !signal.aborted;
   }
   $('connect').addEventListener('click',connectDevice);
   $('force-activate').addEventListener('click',()=>setForceMode(true,true));
@@ -697,7 +789,20 @@ main{max-width:1440px}
     finally{saveRunning=false;writing=false;$('device-save-cancel').disabled=false;}
   };
   saveDialog.addEventListener('close',()=>{FM1I18n.text($('device-save-cancel'),'取消');});
-  $('quick-connect').addEventListener('click',()=>connecting?cancelConnection():$('tab-update').hidden?connectLibrary():connectDevice());
+  async function quickConnect(){
+    if(connecting){cancelConnection();return;}
+    if(busy||finishingUpdate||SMK37Boot.blocked)return;
+    if(!$('tab-update').hidden)return connectDevice();
+    if(!$('tab-library').hidden||!FM1_PACKAGE)return connectLibrary();
+    // Identify stock/Open/OTA using the read-only update handshake first.
+    // Project-library discovery alone cannot recognize factory firmware.
+    await loadFirmware();
+    if(!pkg){showPage('update');return;}
+    if(!await connectDevice())return;
+    if(connected&&updater?.mode==='tagged'&&pkg.kind!=='stock')return connectLibrary();
+    showPage('update');
+  }
+  $('quick-connect').addEventListener('click',quickConnect);
   $('about-open').onclick=()=>$('about-dialog').showModal();
   const writeDeviceSamples=(data,progress,signal,duringUpdate=false)=>deviceProject(async l=>{
       writing=true;
@@ -855,26 +960,42 @@ main{max-width:1440px}
     if(!confirm(FM1I18n.t('替换此组全部 32 个音色？建议先导出此组备份。')))return;
     bankSlots(await library.writeBank(group,raw));message('整组音色已写入，读回校验通过。');
   }));
-  $('install').addEventListener('click',async()=>{
+  async function installConnected(autoResume=false){
     if(busy||finishingUpdate||SMK37Boot.blocked||!connected||migration||same||!$('backup').checked)return;
     const force=$('force-update').checked;
     const confirmedModel=updater.mode==='loader'?pkg.model:undefined;
-    if(confirmedModel&&!confirm(FM1I18n.t('升级程序名称不能确定机身型号。请核对机身铭牌，仅连接目标设备。确认机身型号为：')+' SMK-37 '+(confirmedModel==='pro'?'Pro':'Elite')+'?'))return;
+    if(confirmedModel&&!autoResume&&!confirm(FM1I18n.t('升级程序名称不能确定机身型号。请核对机身铭牌，仅连接目标设备。确认机身型号为：')+' SMK-37 '+(confirmedModel==='pro'?'Pro':'Elite')+'?'))return;
     if(pkg.kind==='stock'){
-      if(!confirm(FM1I18n.t('确认恢复原厂 V16？Open 项目、音色和采样可能被覆盖，请确认已备份。目标：')+' '+pkg.product))return;
-    }else if(force&&!confirm(FM1I18n.t('确认强制烧录？当前设备：')+updater.identity+'\n\n'+FM1I18n.t('警告：可能与设备不兼容，可能丢失数据或无法开机，需要专用工具恢复。仅当确认目标设备为 SMK37 OPEN 并接受风险时继续。')))return;
-    busy=true;writing=true;enable();FM1I18n.text($('error'),'');
-    let completed=false;
+      if(!autoResume&&!confirm(FM1I18n.t('确认恢复原厂 V16？Open 项目、音色和采样可能被覆盖，请确认已备份。目标：')+' '+pkg.product))return;
+    }else if(force&&!autoResume&&!confirm(FM1I18n.t('确认强制烧录？当前设备：')+updater.identity+'\n\n'+FM1I18n.t('警告：可能与设备不兼容，可能丢失数据或无法开机，需要专用工具恢复。仅当确认目标设备为 SMK37 OPEN 并接受风险时继续。')))return;
+    busy=true;writing=true;writeWarning(true);enable();FM1I18n.text($('error'),'');
+    armMigrationWatchdog();
+    let completed=false,reloadAfterMigration=false;
     try{await updater.install({force,confirmedModel});completed=true;}
-    catch(error){FM1I18n.text($('error'),error.message);status('升级未完成；请保留本网页，检查设备连接后重试',0);showConnectionDetails(updater.diagnostics);}
-    finally{busy=false;writing=false;connected=false;finishingUpdate=completed;if(completed)$('device-identity').textContent=pkg.product;enable();}
+    catch(error){
+      if(error.code==='RELOAD_FOR_LOADER')reloadAfterMigration=true;
+      else {FM1I18n.text($('error'),error.message);status('升级未完成；请保留本网页，检查设备连接后重试',0);showConnectionDetails(updater.diagnostics);}
+    }
+    finally{clearMigrationWatchdog();busy=false;writing=false;writeWarning(false);connected=false;finishingUpdate=completed;if(completed)$('device-identity').textContent=pkg.product;enable();}
+    if(reloadAfterMigration){
+      // The device is now in its OTA Loader. The old Web MIDI context is no
+      // longer reliable, so leave the marker and ask the user to reopen this
+      // page before requesting fresh MIDI access and flashing.
+      updateResult='reopen';
+      otaGuide('ready','已进入 OTA 模式：保持设备通电，关闭当前标签页，再重新打开这个网址。');
+      status('OTA 模式已就绪，请重新打开网页。',0);
+      $('device-identity').textContent='—';enable();
+      return;
+    }
     if(completed){
       if(pkg.kind==='stock'){
         updateResult='stock';finishingUpdate=false;status('原厂固件与资源已恢复，读回校验通过。请重新开机后使用。',100);enable();return;
       }
+      clearMigrationResume();
       await checkDeviceSamples(true);
     }
-  });
+  }
+  $('install').addEventListener('click',()=>{primeMigrationWatchdog();installConnected(false);});
   let firmwareTask;
   function loadFirmware(){
     if(firmwareTask)return firmwareTask;
@@ -893,11 +1014,18 @@ main{max-width:1440px}
       packageDetails();
       if(!navigator.requestMIDIAccess)throw Error('当前浏览器不支持 Web MIDI，请使用电脑 Chrome 或 Edge');
       status('固件校验通过，等待连接设备');enable();
+      if(!isIsolatedFrame&&pendingMigrationResume&&
+         pendingMigrationResume.model===pkg.model&&pendingMigrationResume.build_id===pkg.build_id){
+        otaGuide('pending','检测到未完成的 OTA：现在点击“连接设备”，确认型号后继续烧录。');
+        status('检测到未完成的 OTA 更新。',0);
+        enable();
+      }
     }catch(error){firmwareTask=undefined;FM1I18n.text($('error'),error.message);status('固件加载失败，请重新打开设备更新页重试。');}
     finally{enable();}
     })();return firmwareTask;
   }
   document.addEventListener('fm1-view-change',()=>{if(!$('tab-update').hidden)loadFirmware();});
+  if(pendingMigrationResume&&!isIsolatedFrame)showPage('update');
   if(!FM1_PACKAGE||FM1_PACKAGE.data)loadFirmware();
   else {status('打开设备更新页后加载固件。');enable();}
 })();

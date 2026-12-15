@@ -5,21 +5,22 @@ static uint8_t display_pending;
 static uint32_t display_started;
 static uint16_t display_row[240];
 
-static void display_finish(void)
+static __attribute__((noinline)) void display_finish(void)
 {
     if(display_pending) {
         fm1_lcd_wait();fm1_lcd_deselect();display_pending=0;
     }
 }
-static void display_command(uint8_t command)
+/* PI32 otherwise emits copies of the SPI wait loop in each screen path. */
+static __attribute__((noinline)) void display_command(uint8_t command)
 {
     fm1_lcd_send_cmd(command);fm1_lcd_wait();fm1_lcd_deselect();
 }
-static void display_data(const void *bytes,unsigned length)
+static __attribute__((noinline)) void display_data(const void *bytes,unsigned length)
 {
     if(length) {fm1_lcd_send_data(bytes,length);fm1_lcd_wait();fm1_lcd_deselect();}
 }
-static void display_window(unsigned x,unsigned y,unsigned width,unsigned height)
+static __attribute__((noinline)) void display_window(unsigned x,unsigned y,unsigned width,unsigned height)
 {
     unsigned xmax=x+width-1,ymax=y+height-1;
     const uint8_t bounds[8]={(uint8_t)(x>>8),(uint8_t)x,(uint8_t)(xmax>>8),(uint8_t)xmax,
@@ -35,7 +36,8 @@ static uint16_t display_swap(uint16_t value) {return (uint16_t)((value>>8)|(valu
 void fm1_screen_fill(unsigned x,unsigned y,unsigned w,unsigned h,uint16_t color)
 {
     if(!w||!h||x>=240||y>=240)return;
-    if(w>240-x)w=240-x;if(h>240-y)h=240-y;
+    if(w>240-x)w=240-x;
+    if(h>240-y)h=240-y;
     display_finish();
     unsigned pixels=w*h,batch=pixels<240?pixels:240;
     for(unsigned i=0;i<batch;i++)display_row[i]=display_swap(color);

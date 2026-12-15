@@ -4,6 +4,7 @@
 #include "instrument.h"
 #include "sampledrum.h"
 #include "fm_patch.h"
+#include "wheel.h"
 #include <string.h>
 
 /* Single bank, no hidden second copy. CRC and a last-written commit word make
@@ -155,6 +156,15 @@ int groove_samples_begin(unsigned bytes)
     if (bytes < sizeof header || bytes > GROOVE_SAMPLE_LIMIT ||
         fm1_flash_size() != GROOVE_FLASH_BYTES)
         return GROOVE_PROJECT_INVALID;
+#ifdef SMK37_WHEEL_DEVICE
+    /* Preserve a validated factory calibration before the first bank erasure.
+     * Normal boot remains read-only. */
+    if(!smk37_wheel_ready)return FM1_FLASH_BUSY;
+    if(smk37_wheel_dirty) {
+        int r=smk37_wheel_commit();
+        if(r)return r;
+    }
+#endif
     unbind();
     /* Erase the commit first, before any old sample bytes can be overwritten. */
     groove_edit_record(0, 0, 0);

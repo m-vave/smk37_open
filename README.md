@@ -20,11 +20,25 @@ For M-VAVE SMK-37 Pro and SMK-37 Elite, with 37 keys, 16 pads, eight encoders an
 
 - **PAD / STEP** enters or leaves the Pad instrument; **SHIFT + PAD / STEP** switches step editing. SELECT chooses the focused instrument's track. KEY and PAD assignments are independent, initially track 1 / channel 1 and track 8 / channel 10. SHIFT + Pads 1–8 selects tracks; SHIFT + Pads 9–16 toggles mute.
 - **SHIFT + HOME / SRC** opens source selection: Pads 1–6 or K1 chooses, SAVE applies, HOME cancels. EDIT, ENV, LFO, FX and OCT follow the focused instrument. K1–K4 edit screen parameters; PAGE changes pages; PRESETS selects the current page's preset, voice or step.
-- **FADER BANK** assigns the faders to tracks 1–4 or 5–8. Move through the displayed target to take control after switching banks or loading a project. Pitch/modulation wheels and the pedal follow KEY; return the wheels to rest before powering on.
+- **FADER BANK** assigns the faders to tracks 1–4 or 5–8. Move through the displayed target to take control after switching banks or loading a project. The wheels and pedal follow KEY. Release the pitch wheel before powering on.
 - **Pad pressure** sends channel aftertouch on the original Pad note channel; the final release resets it to zero. DX7 responds with vibrato. Other engines and external instruments determine their own response. Browser Pads support upward dragging or a pressure-sensitive pen.
 - **Sampler:** slots 1–8 follow the first eight white keys (C, D, E, F, G, A, B, C), unaffected by OCT. Pads and external MIDI keep their drum mapping. On Sampler/808 ENV and tone-edit pages, playing a mapped note selects its part for editing.
 
 See the workbench **Help** tab for page controls. Browser and device storage are separate; write browser edits to the device explicitly.
+
+### Calibrate the wheels on the keyboard
+
+The modulation wheel sends CC1. The keyboard looks for saved Open calibration first, then checks for valid factory V16 data. Once calibrated, you can power up with the modulation wheel in any position. If the home screen shows a calibration prompt, the keyboard holds back modulation wheel messages until calibration succeeds. You can also recalibrate if the direction or range feels wrong.
+
+On the Elite panel use KNOB BANK for SHIFT, GLOBE for MIX, right arrow for SAVE and left arrow for HOME. PITCH is the left wheel and MOD the right. The step appears even while both buttons are held. During calibration the four parameter fields show CAL, PITCH, MOD and > KEY. REST means the natural centre position.
+
+Stop playback and recording. Release the keys, pads and pedal. On the HOME overview, hold **SHIFT**, press **MIX**, then release both buttons. Let the wheels settle before pressing **SAVE** once at each step.
+
+1. Move MOD to minimum and let PITCH rest in the centre.
+2. Move MOD to maximum and keep PITCH centred.
+3. Return MOD to minimum and hold PITCH at its upper limit. Press **SAVE** and release PITCH when you see `SAVED`.
+
+If you see `RETRY`, follow the prompt and repeat that step. Press **HOME** to cancel an unfinished calibration. **SAVE** confirms the current step and leaves your music project unsaved. The browser simulator does not need physical wheel calibration.
 
 ## MIDI and Bluetooth
 

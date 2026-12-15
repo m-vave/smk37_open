@@ -36,9 +36,17 @@
     finally {clearTimeout(timer);}
   }
   async function closePorts(input,output) {
-    const results=await Promise.allSettled([portOperation(input,'close'),portOperation(output,'close')]);
     // Re-enumeration deliberately removes the old port during an update.
-    const failure=results.find((result,index)=>result.status==='rejected'&&[input,output][index].state!=='disconnected');
+    // Calling close() on a Web MIDI port whose connection already became
+    // closed can leave Chromium's MIDI backend pending forever and block the
+    // page reload needed to resume the loader stage. Drop those handles
+    // without starting another browser-side close operation.
+    const ports=[input,output];
+    const close=port=>port?.state==='disconnected'||port?.connection==='closed'?
+      Promise.resolve():portOperation(port,'close');
+    const results=await Promise.allSettled(ports.map(close));
+    const failure=results.find((result,index)=>result.status==='rejected'&&
+      ports[index]?.state!=='disconnected'&&ports[index]?.connection!=='closed');
     if(failure)throw failure.reason;
   }
   const hex = bytes => Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
@@ -66,6 +74,7 @@
   // Official M-VAVE V016 downloads (2026-08-12), preserved byte-for-byte.
   const stockHashes={pro:'2d98ce72530e71d617384963423820536f094501299e2cfec0a8d3c3fb6bcfb0',
     elite:'b2ee38abfef3ae922e4eecdb8a551e14345300ae6f270265feacd33b6ef99cb6'};
+  const stockLoader = (identity,model) => identity==='ota-SMK37'+stockHashes[model].slice(0,16);
   async function factoryCheck(data) {
     check(data instanceof Uint8Array&&data.length===37382&&await sha256(data)===
       'a5de2548c68a5bb4b7bc17fc0f13d76e9a00b399181cc683715f9e7e162cf44b','原厂资源校验失败');
@@ -189,17 +198,30 @@
   class Link {
     constructor(input,output,decoder=parse,signal) {
       this.signal=signal;
-      this.input=input; this.output=output; this.queue=[]; this.waiter=null; this.closed=false; this.error=null;
+      this.input=input; this.output=output; this.queue=[]; this.waiter=null; this.closed=false; this.error=null; this.disconnected=false;
       this.receive=ev=>{
         const p=decoder(ev.data); if(!p || this.closed) return;
         if(this.queue.length>=32) this.error=new Error('设备响应过多，已停止升级');
         else this.queue.push(p);
         if(this.waiter) this.waiter();
       };
+      this.stateChanged=()=>{
+        if(this.input.state==='disconnected'||this.output.state==='disconnected'||
+           this.input.connection==='closed'||this.output.connection==='closed'){
+          this.disconnected=true;
+          if(this.waiter)this.waiter();
+        }
+      };
       input.addEventListener('midimessage',this.receive);
+      input.addEventListener('statechange',this.stateChanged);
+      output.addEventListener?.('statechange',this.stateChanged);
     }
-    get lost() { return this.closed || this.input.state==='disconnected' || this.output.state==='disconnected'; }
-    send(bytes) { this.signal?.throwIfAborted();check(!this.lost,'USB 连接已断开'); this.output.send(bytes); }
+    get lost() { return this.closed || this.disconnected || this.input.state==='disconnected' || this.output.state==='disconnected' ||
+      this.input.connection==='closed' || this.output.connection==='closed'; }
+    send(bytes,timestamp) {
+      this.signal?.throwIfAborted();check(!this.lost,'USB 连接已断开');
+      if(timestamp===undefined)this.output.send(bytes);else this.output.send(bytes,timestamp);
+    }
     async read(ms) {
       this.signal?.throwIfAborted();
       if(this.error) throw this.error;
@@ -213,10 +235,11 @@
       if(this.error) throw this.error;
       return this.queue.shift()||null;
     }
-    async close() {
+    async close({skipPorts=false}={}) {
       if(this.closed) return; this.closed=true; this.input.removeEventListener('midimessage',this.receive);
+      this.input.removeEventListener('statechange',this.stateChanged);this.output.removeEventListener?.('statechange',this.stateChanged);
       if(this.waiter) this.waiter(); this.queue.length=0;
-      await closePorts(this.input,this.output);
+      if(!skipPorts)await closePorts(this.input,this.output);
     }
     async query(command,payload=[],ms=1500) {
       this.queue.length=0; this.send(frame(command,payload));
@@ -254,7 +277,10 @@
   class Updater {
     constructor(access,pkg,status=()=>{},timing={}) {
       this.access=access; this.pkg=pkg; this.status=status; this.link=null; this.identity=null; this.busy=false;
-      this.timing={idle:10000,writeIdle:180000,reconnect:40000,settle:600,pace:0,...timing};
+      this.refreshAccess=timing.refreshAccess;
+      this.onMigrationDisconnect=timing.onMigrationDisconnect;
+      this.onMigrationReady=timing.onMigrationReady;
+      this.timing={idle:10000,writeIdle:180000,reconnect:40000,settle:600,pace:0,enter:2000,reboot:3000,...timing};
     }
     async open(pair,signal) {
       try { await portOperation(pair.input,'open',signal); await portOperation(pair.output,'open',signal); }
@@ -267,6 +293,19 @@
           catch(error){if(error.code!=='TIMEOUT'||attempt||link.lost)throw error;}
         }
         check(reply.length===27 && /^[\x20-\x7e]{1,27}$/.test(ascii(reply)),'设备身份响应无效');
+        // After a V16 migration reset Chromium can deliver one queued
+        // application identity before the Loader identity. Confirm a stock
+        // identity once for an OPEN package so the transient reply cannot
+        // keep the resume path in migration mode.
+        if(this.pkg?.kind!=='stock' && ascii(reply)===this.pkg.product){
+          for(let attempt=0;attempt<4 && ascii(reply)===this.pkg.product;attempt++){
+            await sleep(200);
+            try {
+              const confirm=await link.query(17,[],750);
+              if(confirm.length===27 && /^[\x20-\x7e]{1,27}$/.test(ascii(confirm)))reply=confirm;
+            }catch(error){if(error.code!=='TIMEOUT')throw error;}
+          }
+        }
         return {link,identity:ascii(reply)};
       }
       catch(e) { await link.close(); throw e; }
@@ -303,7 +342,7 @@
       this.link=device.link; this.identity=device.identity;
       try {
         if(this.identity===this.pkg.loaderIdentity || this.identity===taggedLoader(this.pkg) ||
-           modelLoader(this.identity,this.pkg.model)) {
+           modelLoader(this.identity,this.pkg.model) || stockLoader(this.identity,this.pkg.model)) {
           // Stock firmware passes ota- plus its current identity to the loader.
           // Resume still needs physical-model confirmation: the shared loader
           // may instead report its fixed name without a hardware model.
@@ -334,11 +373,48 @@
         return {resume:false,identity:this.identity,current:cap.build,same:cap.build===this.pkg.build_id};
       } catch(e) { await this.disconnect(); throw e; }
     }
-    async disconnect() { if(this.link) await this.link.close(); this.link=null; this.identity=null; }
+    async disconnect(skipPorts=false) {
+      const link=this.link;this.link=null;this.identity=null;
+      if(link) {
+        try { await link.close({skipPorts}); }
+        catch(error) { this.diagnostics={...this.diagnostics,disconnectError:error.message}; }
+      }
+    }
     async waitFor(identity,alternatives=[],loaderModel) {
       const end=Date.now()+this.timing.reconnect,expected=[...new Set([identity,...alternatives])],observed=new Set();
-      while(Date.now()<end) {
-        {
+      let watched=this.access,wake,stateChanged=false;
+      const refreshInterval=Math.max(100,Math.min(this.timing.settle,1000));
+      let lastRefresh=0;
+      const onState=()=>{stateChanged=true;wake?.();};
+      const watch=access=>{
+        watched?.removeEventListener?.('statechange',onState);
+        watched=access;watched?.addEventListener?.('statechange',onState);
+      };
+      const waitForState=ms=>new Promise(resolve=>{
+        let timer;
+        const done=()=>{clearTimeout(timer);if(wake===done)wake=undefined;resolve();};
+        wake=done;timer=setTimeout(done,ms);
+      });
+      watch(this.access);
+      let firstRefresh=true;
+      const refresh=async()=>{
+        if(!this.refreshAccess)return;
+        try {
+          const access=await this.refreshAccess(firstRefresh);
+          if(access?.inputs&&access?.outputs){this.access=access;watch(access);}
+        } catch(error) { this.diagnostics={...this.diagnostics,refreshError:error.message}; }
+        lastRefresh=Date.now();
+        firstRefresh=false;
+      };
+      // Install the listener before the first refresh.  Edge can emit the
+      // re-enumeration event while requestMIDIAccess is resolving.
+      await refresh();
+      try {
+        while(Date.now()<end) {
+          if(this.refreshAccess && (stateChanged || Date.now()-lastRefresh>=refreshInterval)){
+            stateChanged=false;
+            await refresh();
+          } else stateChanged=false;
           let device;
           try {device=await this.discover(this.force);}
           catch(error){if(error.code==='AMBIGUOUS')throw error;}
@@ -350,33 +426,109 @@
             }
             await device.link.close();
           }
+          const remaining=end-Date.now();
+          if(remaining>0)await waitForState(Math.min(this.timing.settle,remaining));
         }
-        await sleep(this.timing.settle);
-      }
+      } finally { watched?.removeEventListener?.('statechange',onState);wake=undefined; }
       fail('等待设备重连超时；请保留这个更新网页，重新连接同一台设备后重试');
     }
     async serve(finish,idle,phase) {
       const image=this.pkg.image, covered=new Uint8Array(Math.ceil(image.length/8));
       const started=Date.now(); let last=started,total=0;
+      let migrationFallbackArmed=false,migrationFallback,migrationFallbackTimer;
+      const clearMigrationFallback=()=>{
+        if(migrationFallbackTimer){clearTimeout(migrationFallbackTimer);migrationFallbackTimer=undefined;}
+        migrationFallback=undefined;
+      };
+      const armMigrationFallback=()=>{
+        if(migrationFallbackArmed||finish!==0xe0000000||this.pkg.kind==='stock'||
+           !this.timing.fastMigrationReload||!this.onMigrationReady)return;
+        migrationFallbackArmed=true;
+        migrationFallback=new Promise(resolve=>{
+          migrationFallbackTimer=setTimeout(async()=>{
+            migrationFallbackTimer=undefined;
+            let handled=false;
+            try {handled=await this.onMigrationReady({identity:this.identity,model:this.pkg.model,build_id:this.pkg.build_id});}
+            catch(error) {}
+            resolve(handled);
+          },10000);
+        });
+      };
+      const readPacket=async()=>{
+        if(!migrationFallback)return this.link.read(250);
+        const result=await Promise.race([
+          this.link.read(250),
+          migrationFallback.then(handled=>({migrationFallback:handled}))
+        ]);
+        if(result&&result.migrationFallback!==undefined){
+          migrationFallback=undefined;
+          if(result.migrationFallback){
+            const error=new Error('页面正在重新加载以继续升级');error.code='RELOAD_FOR_LOADER';throw error;
+          }
+          return null;
+        }
+        return result;
+      };
       for(;;) {
         check(Date.now()-started<Math.max(idle*3,120000),'升级超过最长等待时间，尚未完成');
         check(Date.now()-last<idle,'设备停止请求数据，升级未完成');
-        const packet=await this.link.read(250);
-        if(!packet) { check(!this.link.lost,'USB 意外断开；重新连接同一设备后用此网页重试'); check(Date.now()-last<idle,'设备停止请求数据，升级未完成'); continue; }
+        const packet=await readPacket();
+        if(!packet) {
+          check(!this.link.lost,'USB 意外断开；重新连接同一设备后用此网页重试');
+          check(Date.now()-last<idle,'设备停止请求数据，升级未完成');
+          continue;
+        }
         if(packet.command!==48 || packet.data.length!==8) continue;
         const p=packet.data, address=le(p,1,4), bytes=le(p,5,3);
         check(bytes>0 && bytes<=512,'设备请求长度无效');
         if(address===0xe0000000 || address===0xf0000000) {
+          clearMigrationFallback();
           check(address===finish && bytes===8,'设备的升级阶段不匹配');
-          this.link.send(frame(48,[p[0],...p.subarray(1,8),115,117,99,99,101,115,115,0]));
-          // Web MIDI send queues bytes; leave the port open for the completion
-          // response and bounded duplicate finish requests before disconnecting.
-          const end=Date.now()+this.timing.settle;
-          while(Date.now()<end && !this.link.lost) {
-            const again=await this.link.read(Math.min(100,end-Date.now()));
-            if(again && again.command===48 && again.data.length===8 && le(again.data,1,4)===finish && le(again.data,5,3)===8)
-              this.link.send(frame(48,[again.data[0],...again.data.subarray(1,8),115,117,99,99,101,115,115,0]));
+          let migrationHandled=false;
+          const reloadOnMigration=async()=>{
+            if(finish!==0xe0000000||!this.onMigrationDisconnect||migrationHandled)return false;
+            migrationHandled=true;
+            const handled=await this.onMigrationDisconnect({identity:this.identity,model:this.pkg.model,build_id:this.pkg.build_id});
+            if(handled) {
+              const error=new Error('页面正在重新加载以继续升级');error.code='RELOAD_FOR_LOADER';throw error;
+            }
+            return false;
+          };
+          try {
+            // Web MIDI may throw exactly as the device accepts the final
+            // acknowledgement and resets USB. Treat that expected migration
+            // disconnect as a reload request instead of leaving the page in a
+            // stuck Loader state.
+            // Queue the migration acknowledgement slightly in the future.
+            // Chromium can synchronously stall the renderer when an immediate
+            // Web MIDI send causes the V16 USB device to reset. A timestamped
+            // send lets the page schedule its reload before that reset while
+            // keeping the port open long enough for the loader to receive it.
+            const ack=frame(48,[p[0],...p.subarray(1,8),115,117,99,99,101,115,115,0]);
+            if(finish===0xf0000000)this.status('写入校验完成，已发送完成确认；设备将自动重启并重新枚举',null);
+            // The first migration reset can stall Chromium if the ACK and
+            // USB reset happen in the same renderer turn. Schedule only that
+            // boundary slightly ahead. The final loader ACK must be sent
+            // immediately: the loader may reset as soon as it receives it.
+            const timestamp=finish===0xe0000000&&globalThis.performance?.now?performance.now()+250:undefined;
+            this.link.send(ack,timestamp);
+            // Let the scheduled ACK reach V16 before navigating. Reloading
+            // immediately after a timestamped send can cancel that pending
+            // Web MIDI event, making the board boot back into V16 instead of
+            // entering the shared Loader.
+            if(finish===0xe0000000){await sleep(timestamp===undefined?0:300);await reloadOnMigration();return;}
+            await sleep(0);
+            // Production firmware may repeat the final request. Keep the
+            // original bounded duplicate acknowledgement behaviour there.
+            // The loader owns the final reset. Do not keep reading or queue a
+            // second delayed ACK here; return so install() can leave the port
+            // open for the reset window and then refresh MIDI access.
+            if(finish===0xf0000000)return;
+          } catch(error) {
+            await reloadOnMigration();
+            throw error;
           }
+          await reloadOnMigration();
           return;
         }
         check(address<=image.length && bytes<=image.length-address,'设备读取超出固件包范围');
@@ -384,6 +536,12 @@
         // is needed in addition to that request/response flow control.
         last=Date.now(); if(this.timing.pace>0) await sleep(this.timing.pace);
         this.link.send(frame(48,[p[0],...p.subarray(1,8),...image.subarray(address,address+bytes)]));
+        // A fast Web MIDI response stream can otherwise starve browser tasks
+        // long enough to miss the USB statechange and reload the page.
+        await sleep(0);
+        // If the first migration reset omits its final request, arm a
+        // concurrent fallback while normal request/response traffic continues.
+        armMigrationFallback();
         // Partial and overlapping reads count each byte once.
         for(let i=address;i<address+bytes;i++) {
           const index=i>>>3,bit=1<<(i&7);
@@ -445,16 +603,51 @@
           check(ack.length===1 && ack[0]===0,'设备拒绝此固件包');
           }
           this.status('准备升级程序',0); this.link.send([240,34,36,53,127,247]);
-          await this.serve(0xe0000000,this.timing.idle,'准备升级程序');
-          await this.disconnect(); this.status('等待升级设备重新连接',null);
+          // The V16 start command is queued by Web MIDI before the board
+          // drops USB. Give the device a short window to enter its Loader
+          // identity before reloading; an immediate reload can reconnect to
+          // the still-visible V16 port and clear the resume marker too soon.
+          await sleep(this.timing.enter);
+          try {
+            await this.serve(0xe0000000,this.timing.idle,'准备升级程序');
+          } catch(error) {
+            // Some V16 builds reset straight into the shared Loader without
+            // sending the final request frame. Treat that first-stage USB
+            // loss as the migration boundary so the page can reload and
+            // resume instead of waiting forever on the old MIDI handle.
+            if(error.code!=='RELOAD_FOR_LOADER'&&this.onMigrationDisconnect) {
+              const handled=await this.onMigrationDisconnect({identity:original,model:this.pkg.model,build_id:this.pkg.build_id});
+              if(handled) {
+                const reloadError=new Error('页面正在重新加载以继续升级');reloadError.code='RELOAD_FOR_LOADER';throw reloadError;
+              }
+            }
+            throw error;
+          }
+          // The loader deliberately resets USB here. Detach listeners and
+          // release the JS handle, but never call close() on the old Web MIDI
+          // ports: Chromium may keep that operation pending until the device
+          // re-enumerates, which blocks the page reload/resume path.
+          await this.disconnect(true);
+          this.status('等待升级设备重新连接',null);
+          if(this.onMigrationReady) {
+            const handled=await this.onMigrationReady({identity:original,model:this.pkg.model,build_id:this.pkg.build_id});
+            if(handled) {
+              const error=new Error('页面正在重新加载以继续升级');error.code='RELOAD_FOR_LOADER';throw error;
+            }
+          }
           // A migrated board can retain its production loader identity even
           // after running Open. Accept that identity only for this model;
           // the final application still requires an exact identity/build match.
           await this.waitFor(this.pkg.loaderIdentity,['ota-'+original,taggedLoader(this.pkg)],this.pkg.model);
         }
-        this.status('写入固件',0); this.link.send([240,34,36,53,127,247]);
+        this.status('写入固件',0); this.link.send([240,34,36,53,127,247]); await sleep(this.timing.enter);
         await this.serve(0xf0000000,this.timing.writeIdle,'写入固件');
-        await this.disconnect(); this.status('重启并核对新版本',null);
+        // The loader reboots itself after accepting the success\0 finish
+        // acknowledgement. Do not send 0x7D here: that SysEx enters the
+        // mask-ROM download mode instead of booting the new application.
+        this.status('等待设备自动重启并核对新版本',null);
+        await sleep(this.timing.reboot);
+        await this.disconnect(true);
         await this.waitFor(this.pkg.product);
         if(this.pkg.kind==='stock') {
           // V16 has no Open hash capability. Check its exact model/version,
@@ -468,7 +661,7 @@
       } catch(error) {failure=error;throw error;}
       finally {
         this.busy=false;
-        try {await this.disconnect();}
+        try {await this.disconnect(failure?.code==='RELOAD_FOR_LOADER');}
         catch(error) {if(!failure)throw error;}
       }
     }

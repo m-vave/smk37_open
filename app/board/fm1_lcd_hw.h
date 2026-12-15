@@ -27,7 +27,7 @@ static void fm1_lcd_recover(void)
     LCD_REGISTER(16)=0;fm1_lcd_deselect();
     LCD_REGISTER(0)=LCD_ENABLE|LCD_MASTER|LCD_ACK;++fm1_lcd_timeouts;
 }
-static void fm1_lcd_wait(void)
+static __attribute__((noinline)) void fm1_lcd_wait(void)
 {
     for(unsigned limit=4000000;limit;--limit) {
         if(fm1_lcd_ready()) {LCD_REGISTER(0)|=LCD_ACK;return;}

@@ -40,6 +40,7 @@
           case 'select': result=c.sim_select(message.track,message.source); break;
           case 'open': result=c.sim_open(message.page); if(result)throw Error('当前音源不支持此编辑页。'); break;
           case 'preset': result=c.sim_preset(message.index); break;
+          case 'dirty': data=!!c.sim_project_dirty(); break;
           case 'step': result=c.sim_step(message.index,message.toggle?1:0); break;
           case 'lcd': result=c.sim_lcd(message.context,message.action,message.index,message.owner,message.delta); break;
           case 'midi':
@@ -216,7 +217,7 @@
 
   if (typeof document === 'undefined') return;
   const $ = id=>document.getElementById(id), sources=['DX7','303','808','PSG','PLUCK','SAMPLER'];
-  const storageKey='fm1.simulator.flash.v4',pending=new Map();
+  const storageKey='smk37.simulator.flash.v4',pending=new Map();
   let context,node,gain,analyser,meterData,state,workspace,hardwareState,padSignature,preview,wasm,ready=false,starting=false,audioOn=false,handoff=false,sequence=0,selectedFile,fileRevision=0,voices=[],midiInput,midiAccess,midiConnecting=false,presetBusy=false,libraryBusy=false;
   const waiting=[],wakingKeys=new Map();let startTask,wakingPlay,muted=false,sourceShortcut=false,bootError='';
   let padNoteMask=0,instrumentState;
@@ -382,7 +383,7 @@
         12:'复制与粘贴：K1 或 SELECT 选操作，SAVE 执行；复制后自动选中 PASTE。PRESETS／K2 选目标步，OCT−／OCT+ 选目标页，再按 SAVE 粘贴。',
         15:'FM 常用参数：PRESETS 选择 1–128 音色，PAGE 切换 A–D 组；K1 算法、K2 反馈、K3 移调、K4 音量。短按 EDIT 返回，长按进细调。',
         17:'ARP：短按开关，长按调参数；PAGE 翻页，第一页调分频／方向／音域／门长，第二页调 Swing／Hold。SELECT 选轨，开关和参数随项目保存，不保存按住的音符。',
-        16:'预设列表：PRESETS／SELECT 直接载入，PLAY 载入播放，SAVE 打开项目保存；K1 选 USER／FACTORY。切换直接生效，不提示保存。'
+        16:'预设列表：PRESETS／SELECT 选编号，K1 选 USER／FACTORY。有未保存修改时，PLAY 确认替换并播放，HOME 取消，SAVE 保存原项目。'
       };
       if(pageTips[state[1]])say(pageTips[state[1]]);
     }
@@ -630,12 +631,20 @@
     if(ready)control(3,0,Math.round(value*1023/100));
     if(gain)gain.gain.setTargetAtTime(audioOn?1:0,context.currentTime,.01);
   }
+  function loadFlash() {
+    let saved;
+    // Copy the old shared save on first use, then keep each workbench separate.
+    // The legacy FM1 entry remains intact for recovery and existing FM1 pages.
+    try{saved=localStorage.getItem(storageKey)??localStorage.getItem('fm1.simulator.flash.v4');}catch(_){return;}
+    if(saved===null)return;
+    try{const flash=decode(saved);if(flash.length===536576)return flash;}catch(_){}
+    throw Object.assign(Error('本地存档无法读取，原数据未被覆盖。请先下载原始存档备份，再联系支持恢复。'),{savedFlash:saved});
+  }
   async function boot() {
     try {
       if(!globalThis.WebAssembly||!globalThis.crypto?.subtle)throw Error('此预览环境不支持仿真。请保存 HTML 后，用电脑 Chrome 或 Edge 打开。');
       wasm=await FM1Web.assetBytes(FM1_SIMULATOR,2097152,'仿真文件校验失败，请重新下载完整工作台。');
-      let flash;try{const saved=localStorage.getItem(storageKey);if(saved)flash=decode(saved);}catch(_){}
-      preview=new globalThis.FM1SimulatorCore(wasm,flash);
+      preview=new globalThis.FM1SimulatorCore(wasm,loadFlash());
       ready=true;receive(preview.frame(true));availability();setVolume(Number($('sim-volume').value));
       $('sim-factory').replaceChildren();
       const choose=document.createElement('option');choose.value='';FM1I18n.text(choose,'选择内置预设…');choose.disabled=true;$('sim-factory').append(choose);
@@ -658,6 +667,10 @@
       // and report that read failure without turning it into a boot failure.
       try{for(let bank=0;bank<4;bank++)await librarySlots(bank);}catch(error){say(error.message);}
     }catch(error){
+      if(typeof error.savedFlash==='string'){
+        $('sim-storage-recovery').hidden=false;
+        $('sim-storage-download').onclick=()=>save(new TextEncoder().encode(error.savedFlash),'SMK37-browser-save-recovery.txt');
+      }
       const blocked=/WebAssembly|wasm/i.test(error.message)&&/content security policy|unsafe-eval|wasm-unsafe-eval/i.test(error.message);
       bootError=blocked?'当前预览的安全策略禁止运行音频引擎。请退出附件预览，用电脑 Chrome／Edge 直接打开工作台网址；也可将完整 HTML 下载到电脑后打开。':error.message;
       ready=false;globalThis.SMK37Boot?.fail(FM1I18n.t(bootError));availability();say(bootError);
@@ -928,6 +941,7 @@
       const white=whites.indexOf(key),button=document.createElement('button');button.className='piano-key '+(white>=0?'white':'black');button.dataset.sim='';button.dataset.key=key;button.disabled=true;
       const center=white>=0?white+.5:whites.filter(k=>k<key).length;
       button.style.left=(center*100/22)+'%';button.innerHTML='<i></i><span>'+(key%12===0?'C'+(3+Math.floor(key/12)):'')+'</span>';
+      if(keyCodes[key-5])button.dataset.computerKey=keyCodes[key-5].replace(/Key|Digit/g,'');
       button.setAttribute('aria-label','MIDI note '+(48+key));hold(button,11,key);$('sim-keyboard').append(button);
     }
   }
@@ -968,9 +982,14 @@
     if(presetBusy||!Number.isInteger(index)||index<0||index>=16)return;
     presetBusy=true;availability();
     try{
+      if(await request('dirty')&&!confirm(FM1I18n.t('当前项目有未保存修改，切换预设会替换这些修改。继续吗？'))){
+        $('sim-factory').value=workspace?.factory?String(workspace.slot):'';return;
+      }
       await request('preset',{index});
       $('sim-factory').value=String(index);
       say('已载入 '+$('sim-factory').selectedOptions[0].textContent+'。');
+    }catch(error){
+      $('sim-factory').value=workspace?.factory?String(workspace.slot):'';throw error;
     }finally{presetBusy=false;availability();}
   }
   $('sim-factory').onchange=()=>action(()=>loadPreset(Number($('sim-factory').value)));
@@ -1068,13 +1087,16 @@
     say($('sim-midi-port').options.length>1?'选择一个输入端口；MIDI 通道沿用设备的轨道映射。':'未发现 MIDI 输入设备。');
     }finally{midiConnecting=false;availability();}
   });
-  const keyCodes=['KeyZ','KeyS','KeyX','KeyD','KeyC','KeyF','KeyV','KeyB','KeyH','KeyN','KeyJ','KeyM','Comma','KeyL','Period','Semicolon','Slash','Quote','KeyQ','Digit2','KeyW','Digit3','KeyE','KeyR','Digit5','KeyT','Digit6'];
+  // Shared computer layout: F3..E4 on the lower row, F4..G5 on the upper.
+  // SMK37's physical keyboard starts at C3, five semitones below FM1's F3.
+  const keyCodes=['KeyZ','KeyS','KeyX','KeyD','KeyC','KeyF','KeyV','KeyB','KeyH','KeyN','KeyJ','KeyM','KeyQ','Digit2','KeyW','Digit3','KeyE','Digit4','KeyR','KeyT','Digit6','KeyY','Digit7','KeyU','KeyI','Digit9','KeyO'];
   window.addEventListener('keydown',event=>{
+    if(event.defaultPrevented||event.isComposing)return;
     if(!ready||$('tab-sim').hidden||document.hidden||document.querySelector('dialog[open]'))return;
     if(event.code==='Escape'){release();send('panic');return;}
-    if(event.ctrlKey||event.metaKey||event.altKey||/INPUT|SELECT|TEXTAREA|SUMMARY|A/.test(event.target.tagName))return;
+    if(event.ctrlKey||event.metaKey||event.altKey||event.target.isContentEditable||/^(INPUT|SELECT|TEXTAREA|SUMMARY|A)$/.test(event.target.tagName))return;
     if(event.code==='Space'){if(event.target.tagName==='BUTTON')return;event.preventDefault();if(!event.repeat)tap(12);return;}
-    const index=keyCodes.indexOf(event.code);if(index<0)return;event.preventDefault();if(!event.repeat){holders.set('keyboard:'+event.code,'11:'+index);syncHolds();}
+    const index=keyCodes.indexOf(event.code);if(index<0)return;event.preventDefault();if(!event.repeat){holders.set('keyboard:'+event.code,'11:'+(index+5));syncHolds();}
   });
   window.addEventListener('keyup',event=>{const keyboard=holders.delete('keyboard:'+event.code),focus=holders.delete('focus:'+event.code);if(keyboard||focus){event.preventDefault();syncHolds();}});
   window.addEventListener('blur',release);document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});

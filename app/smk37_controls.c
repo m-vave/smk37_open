@@ -2,6 +2,7 @@
  * Physical controls shared by Pro, Elite, host tests and the workbench. */
 #include "smk37_controls.h"
 #include "instrument.h"
+#include "wheel.h"
 #include <string.h>
 
 struct held_note { uint8_t note, channel; };
@@ -185,6 +186,24 @@ static void fader(unsigned id,unsigned value)
 
 void smk37_control_event(unsigned kind,unsigned id,int value)
 {
+#ifdef SMK37_WHEEL_DEVICE
+    /* Some hardware controls act before the screen sees a snapshot. While
+     * calibrating, keep releases, wheel neutralization, HOME, SAVE and panic.
+     * Track a moved fader without applying it, then require pickup again. */
+    if(smk37_cal_step) {
+        if(kind==SMK37_FADER && id<4) {
+            faders[id]=(uint8_t)value;
+            fader_valid|=1U<<id;
+            pickup|=1U<<id;
+            return;
+        }
+        if(kind==SMK37_ENCODER)return;
+        if(value && kind!=SMK37_FADER) {
+            if(kind!=SMK37_BUTTON)return;
+            if(id!=2 && id!=3 && id!=16 && !(id==12 && !(physical_buttons&1U)))return;
+        }
+    }
+#endif
     if(kind==SMK37_KEY && id<37) {
         if(!value)release(&held_notes[id]);
         else {

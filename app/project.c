@@ -6,6 +6,7 @@
 #include "instrument.h"
 #include "tuning_hook.h"
 #include "fm_patch.h"
+#include "wheel.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -163,14 +164,25 @@ struct tuning_entry { uint32_t key; struct groove_tuning t[GROOVE_TRACKS]; uint3
 enum { SESSION_MAGIC = 0x31534d46U, PANEL_MAGIC = 0x31504b53U };
 struct session_settings { uint32_t magic; uint8_t role[8], channel[8]; uint32_t crc; };
 struct panel_settings { uint32_t magic; uint8_t data[4]; uint32_t crc; };
-struct tuning_sector { uint32_t magic, version; struct tuning_entry entry[GROOVE_PROJECT_SLOTS]; struct session_settings session; struct panel_settings panel; };
+#ifdef SMK37_WHEEL_DEVICE
+struct wheel_record {uint32_t magic; struct wheel_cal data; uint32_t crc;};
+#endif
+struct tuning_sector { uint32_t magic, version; struct tuning_entry entry[GROOVE_PROJECT_SLOTS]; struct session_settings session; struct panel_settings panel;
+#ifdef SMK37_WHEEL_DEVICE
+    struct wheel_record wheel;
+#endif
+};
 struct tuning_block { uint32_t magic; struct groove_tuning t[GROOVE_TRACKS]; uint32_t crc; };
 _Static_assert(sizeof(struct groove_tuning) == 24, "tuning table layout");
 _Static_assert(sizeof(struct tuning_entry) == 200, "tuning entry layout");
 _Static_assert(sizeof(struct tuning_block) == GROOVE_TUNING_BLOCK_BYTES, "tuning block layout");
 _Static_assert(sizeof(struct tuning_sector) <= FM1_FLASH_SECTOR_BYTES, "one tuning sector");
 enum { LEGACY_TUNING_JOURNAL_MAGIC = 0x4a544d46U, SESSION_TUNING_JOURNAL_MAGIC = 0x4b544d46U,
+#ifdef SMK37_WHEEL_DEVICE
+       PANEL_JOURNAL_MAGIC = 0x4c544d46U, TUNING_JOURNAL_MAGIC = 0x4d544d46U,
+#else
        TUNING_JOURNAL_MAGIC = 0x4c544d46U,
+#endif
        TUNING_JOURNAL_ADDRESS = STAGING_SECTOR * FM1_FLASH_SECTOR_BYTES };
 struct tuning_journal { uint32_t magic, crc, commit; };
 _Static_assert(sizeof(struct tuning_journal) + sizeof(struct tuning_sector) <= FM1_FLASH_SECTOR_BYTES,
@@ -193,6 +205,9 @@ static unsigned tuning_journal_bytes(unsigned magic)
 {
     return magic==LEGACY_TUNING_JOURNAL_MAGIC?offsetof(struct tuning_sector,session):
         magic==SESSION_TUNING_JOURNAL_MAGIC?offsetof(struct tuning_sector,panel):
+#ifdef SMK37_WHEEL_DEVICE
+        magic==PANEL_JOURNAL_MAGIC?offsetof(struct tuning_sector,wheel):
+#endif
         magic==TUNING_JOURNAL_MAGIC?sizeof(struct tuning_sector):0;
 }
 /* A committed tuning journal is authoritative until its destination verifies. */
@@ -743,10 +758,49 @@ static int session_settings_valid(const struct session_settings *c)
     for (unsigned t=0;t<8;++t) if (c->role[t] > GROOVE_TRACK_OFF || c->channel[t] > 15) return 0;
     return 1;
 }
+#ifdef SMK37_WHEEL_DEVICE
+/* Both stock models store the global record at 0xc2000. The Open user
+ * partition begins at 0x7c000. Never write back to this sample-bank address. */
+enum { WHEEL_MAGIC=0x31574d53U, STOCK_GLOB=0xc2000U-(0xff000U-GROOVE_FLASH_BYTES) };
+static int wheel_load(uint32_t address)
+{
+    struct wheel_record w;
+    int r=fm1_flash_read(address+offsetof(struct tuning_sector,wheel),&w,sizeof w);
+    if(r)return r;
+    if(w.magic==WHEEL_MAGIC && w.crc==~groove_crc32(~0U,&w,offsetof(struct wheel_record,crc)) &&
+       smk37_wheel_valid(&w.data)) {
+        smk37_wheel=w.data;
+        return 0;
+    }
+    /* A recognized sample header with data at the old location is not a
+     * production profile. Do not guess calibration from recorded audio. */
+    uint32_t bank[3];
+    r=fm1_flash_read(GROOVE_SAMPLE_OFFSET,bank,sizeof bank);
+    if(r || (bank[0]==SAMPLE_BANK_MAGIC && bank[2]>STOCK_GLOB-GROOVE_SAMPLE_OFFSET))return r;
+    uint16_t old[67];
+    r=fm1_flash_read(STOCK_GLOB,old,sizeof old);
+    if(r || old[0]!=0x3aa3)return r;
+    /* V16 t_glob, after the two-byte tag. 92=calibration in progress,
+     * 93=swapped harness, 94/96=spans, 126/128=physical centres, 130/131=polarity. */
+    const uint8_t *g=(const uint8_t *)(old+1);
+    unsigned p=g[93],span=old[49];
+    if(g[92] || p>1 || old[48]<64 || old[48]>639 || span<64 || span>639 ||
+       g[130]>1 || g[131]>1)return 0;
+    int mid=old[65-p],low=mid-(int)(span/2),high=low+(int)span;
+    if(low<0 || high>639)return 0;
+    unsigned neg=g[131-p];
+    struct wheel_cal c={neg?high:low,neg?low:high,old[64+p],p,g[130+p]};
+    if(smk37_wheel_valid(&c)){smk37_wheel=c;smk37_wheel_dirty=1;}
+    return 0;
+}
+#endif
 static int session_settings_load(unsigned before_project)
 {
     int r = tuning_blocked(); if (r) return r < 0 ? r : 0;
     uint32_t address; r = tuning_location(&address);
+#ifdef SMK37_WHEEL_DEVICE
+    if(!r && !before_project)r=wheel_load(address);
+#endif
     struct session_settings c;
     if (!r) r = fm1_flash_read(address + offsetof(struct tuning_sector,session),&c,sizeof c);
     if (r || !session_settings_valid(&c)) return r;
@@ -790,10 +844,24 @@ static int session_settings_save(void)
             changed|=memcmp(&s->panel,&p,sizeof p)!=0;
             s->panel=p;
         }
+#ifdef SMK37_WHEEL_DEVICE
+        if(smk37_wheel.pitch) {
+            struct wheel_record w={WHEEL_MAGIC,smk37_wheel,0};
+            w.crc=~groove_crc32(~0U,&w,offsetof(struct wheel_record,crc));
+            changed|=memcmp(&s->wheel,&w,sizeof w)!=0;
+            s->wheel=w;
+        }
+#endif
         if(changed)r=tuning_commit(s);
+#ifdef SMK37_WHEEL_DEVICE
+        if(!r)smk37_wheel_dirty=0;
+#endif
     }
     free(s); return r;
 }
+#ifdef SMK37_WHEEL_DEVICE
+int smk37_wheel_commit(void) {return session_settings_save();}
+#endif
 void groove_settings_panel_changed(void)
 { settings_mark(1); }
 int groove_settings_track(unsigned track, unsigned parameter, int delta)
@@ -852,6 +920,11 @@ void groove_project_poll(void)
     }
     if (!restore_pending && session_pending) {
         int r = session_settings_load(0);
+#ifdef SMK37_WHEEL_DEVICE
+        /* Keep sample initialization from destroying unread calibration after
+         * an I/O error. Busy is retried on the next poll. */
+        if(!r)smk37_wheel_ready=1;
+#endif
         if (r != FM1_FLASH_BUSY) { session_pending = 0; if (r) settings_result = r; }
     }
     if (role_pending == 2) {

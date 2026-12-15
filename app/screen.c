@@ -4,6 +4,7 @@
 #include "version.h"
 #include "fm1_engine_control.h"
 #include "smk37_controls.h"
+#include "wheel.h"
 #include <string.h>
 enum {
     BACK = 0x0000,
@@ -1133,12 +1134,11 @@ static __attribute__((noinline)) void preset_draw(void)
     number(8, 65, preset_slot + 1, 2, 2, ACCENT, BACK);
     text(38, 65, "/16", 2, DIM, BACK);
     text(8, 97, project_stored_result < 0 ? "READ ERROR" : project_stored, 2, TEXT, BACK);
-    plain_text(8, 127, "SELECT / PRESETS LOAD");
+    plain_text(8, 127, "SELECT / PRESETS BROWSE");
     plain_text(8, 148, "PLAY LOAD + RUN   SAVE PROJECT");
-    dim_text(8, 170, "PADS 1-16 LOAD DIRECTLY");
     dim_text(8, 191, "K1 BANK: USER / FACTORY");
     color_text(8, 213, project_result == GROOVE_PROJECT_EMPTY ? "EMPTY SLOT - CHOOSE ANOTHER" :
-         project_result ? "LOAD FAILED - CURRENT KEPT" : "HOME BACK   HOME+SAVE UNDO", project_result ? AMBER : DIM);
+         project_result ? "LOAD FAILED - CURRENT KEPT" : "PLAY REPLACES EDITS; HOME BACK", project_result ? AMBER : DIM);
 }
 static __attribute__((noinline)) void name_draw(void)
 {
@@ -1411,6 +1411,14 @@ static __attribute__((noinline)) const char *performance_hint(unsigned visible, 
     if (!v->audible) return "OTHER TRACK SOLO - MIX TO CHECK";
     if (!v->volume) return "TRACK LEVEL 0 - USE MIX / FADER";
     if (writing && role == GROOVE_TRACK_PLAY) return "REC PROJECT TRACKS; LIVE NOT REC";
+#ifdef SMK37_WHEEL_DEVICE
+    if(visible==OVERVIEW && !writing && !v->playing && smk37_wheel_ready && !smk37_wheel.pitch)
+#ifdef SMK37_MODEL_ELITE
+        return "MOD CAL: KNOB BANK + GLOBE";
+#else
+        return "SHIFT + MIX TO CALIBRATE MOD";
+#endif
+#endif
     if (groove_midi_input_channel(smk37_performance_track(0))==
         groove_midi_input_channel(smk37_performance_track(1)))
         return "KEY/PAD SAME CH - SHIFT+SEQ TO SET";
@@ -1422,6 +1430,10 @@ static void hint_draw(const char *hint)
     if (sig == cache->hint_cache) return;
     cache->hint_cache = sig;
     erase(6, 231, 228, 7);
+#ifdef SMK37_WHEEL_DEVICE
+    if(smk37_cal_step)accent_text(6,231,hint);
+    else
+#endif
     dim_text(6, 231, hint);
 }
 static __attribute__((noinline, cold, minsize)) void draw_page_body(const struct fm1_ble_status *ble)
@@ -1503,6 +1515,20 @@ static __attribute__((noinline, cold, minsize)) void draw_page_body(const struct
         char value[12];
         const char *label;
         uint16_t color = colors[col];
+#ifdef SMK37_WHEEL_DEVICE
+        /* Reuse the large parameter fields for hands-on wheel calibration.
+         * Their normal labels return on cancellation or completion. */
+        if (smk37_cal_step) {
+            static const char labels[4][6] = {"CAL", "PITCH", "MOD", "> KEY"};
+            static const char stops[3][4][5] = {
+                {"1/3", "REST", "MIN", "NEXT"},
+                {"2/3", "REST", "MAX", "NEXT"},
+                {"3/3", "UP",   "MIN", "SAVE"}
+            };
+            knob(col, labels[col], stops[smk37_cal_step-1][col], color);
+            continue;
+        }
+#endif
         if (visible == STEPS && (seq_page == 1 || seq_page == 3)) {
             step_knob(col, seq_page == 3); continue;
         } else if (visible == STEPS && seq_page == 2) {
@@ -1644,7 +1670,15 @@ static void draw_page(const struct fm1_ble_status *ble)
     if (shift_visible && !boot_active && (paint_rendering || cache->shortcut_cache != track)) {
         cache->shortcut_cache = track;
         paint_fill(0, 195, 240, 45, PANEL);
+#ifdef SMK37_WHEEL_DEVICE
+#ifdef SMK37_MODEL_ELITE
+        text(8, 198, "KNOB BANK + GLOBE: WHEEL CAL", 1, ACCENT, PANEL);
+#else
+        text(8, 198, "SHIFT SHORTCUTS   MIX WHEEL CAL", 1, ACCENT, PANEL);
+#endif
+#else
         text(8, 198, "SHIFT SHORTCUTS", 1, ACCENT, PANEL);
+#endif
         text(8, 209, "PADS 1-8 TRACK   PADS 9-16 MUTE", 1, TEXT, PANEL);
         text(8, 220, "ENV LFO  HOME SOURCE  SEQ MIDI", 1, TEXT, PANEL);
         text(8, 231, "PAD/STEP STEP EDIT  RELEASE TO RETURN", 1, DIM, PANEL);
@@ -1778,18 +1812,24 @@ static int release_keys_except(uint32_t keep)
     return 1;
 }
 static int release_keys(void) { return release_keys_except(0); }
-/* HOME and the list load immediately, including over unsaved edits.
- * Selecting a preset replaces the workspace without writing a project slot. */
-static int preset_load(unsigned start, uint32_t now)
+static uint32_t held_play_keys(void)
 {
-    project_result = preset_bank ? groove_factory_load(preset_slot) : groove_project_load_slot(preset_slot);
-    if (project_result) { page = PRESET_BROWSER; return project_result; }
     unsigned channels = 0; uint32_t keep = 0;
     for (unsigned t = 0; t < GROOVE_TRACKS; ++t)
         if (groove_track_role(t) == GROOVE_TRACK_PLAY) channels |= 1U << groove_midi_input_channel(t);
     for (unsigned key = 0; key < 27; ++key)
         if (key_note[key] != 0xff && (channels & (1U << groove_midi_input_channel(key_track[key]))))
             keep |= 1U << key;
+    return keep;
+}
+/* Dirty projects require an explicit PLAY on the preview page.
+ * Knobs and pads may select a target but cannot discard current edits. */
+static int preset_load(unsigned start, uint32_t now, unsigned confirmed)
+{
+    if (groove_project_dirty() && !confirmed) { page = PRESET_BROWSER; return 0; }
+    project_result = preset_bank ? groove_factory_load(preset_slot) : groove_project_load_slot(preset_slot);
+    if (project_result) { page = PRESET_BROWSER; return project_result; }
+    uint32_t keep = held_play_keys();
     /* A physical key can feed Normal and Play together. The project has
      * retired Normal voices; retain its original pitch until key release. */
     if (!release_keys_except(keep)) return -1;
@@ -2063,6 +2103,25 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
     previous_keys = controls->keys;
     blocked_keys &= controls->keys;
     if (pressed || encoder_active(controls->encoders)) notice = NULL;
+#ifdef SMK37_WHEEL_DEVICE
+    /* SAVE in this modal must never reach the project writer. HOME+PLAY
+     * still reaches the normal panic path after cancelling calibration. */
+    if(smk37_cal_step || (page==OVERVIEW && smk37_shift() && pressed==BUTTON(GLO))) {
+        unsigned start=!smk37_cal_step;
+        unsigned cancel=(pressed&BUTTON(HOME)) || page!=OVERVIEW;
+        if(!cancel && (start || pressed==BUTTON(SAVE)) &&
+           (writing || !groove_performance_idle(100))) {
+            announce("STOP AND RELEASE KEYS",now+2200);
+            return 1;
+        }
+        if(start)glo_down=0;
+        if(start || pressed || !notice || cancel) {
+            const char *msg=smk37_wheel_step(start,pressed==BUTTON(SAVE),cancel);
+            announce(msg,now+(smk37_cal_step?60000U:2500U));
+        }
+        if(!((controls->buttons & BUTTON(HOME)) && (controls->buttons & BUTTON(PLAY))))return 1;
+    }
+#endif
     if (retry_reset) {
         blocked_keys = controls->keys;
         if (!post(0xff, 0, 0, 1))
@@ -2276,7 +2335,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         if (!preset_loaded || slot != preset_current_slot) {
             struct groove_view view; groove_get_view(track, cursor, &view);
             preset_slot = slot; preset_bank = preset_current_bank; preset_refresh();
-            preset_load(view.playing, now);
+            preset_load(view.playing, now, 0);
         }
         goto controls_done;
     }
@@ -2299,7 +2358,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         }
         if (pressed & BUTTON(PLAY)) { load = 1; start = 1; }
         if (load) {
-            preset_load(start, now);
+            preset_load(start, now, !!(pressed & BUTTON(PLAY)));
             if (!(pressed & BUTTON(PLAY)) && !key_down) page = PRESET_BROWSER;
         }
         goto controls_done;
@@ -2608,9 +2667,15 @@ controls_done:
     if (page != FM_EDIT || glo_down)
         operator_held = operator_long = 0;
     if (mode != old_mode || page != old_page) {
-        blocked_keys |= old_keys;
-        if (!release_keys())
+        /* Browsing an unsaved arrangement is not a note-off. Keep only the
+         * original LIVE keys through preview, confirmation and cancellation.
+         * New presses remain navigation keys until the browser closes. */
+        uint32_t keep = page == PRESET_BROWSER ? held_play_keys() :
+            (old_page == PRESET_BROWSER && page == OVERVIEW ? project_keys : 0);
+        blocked_keys |= old_keys & ~keep;
+        if (!release_keys_except(keep))
             return 0;
+        project_keys = keep;
     }
     if (retry_reset) {
         blocked_keys |= controls->keys;
@@ -2642,8 +2707,8 @@ controls_done:
         if (key_note[key] == 0xff && !(keys & (1U << key))) continue;
         unsigned note = groove_key_note(track, key, octave);
         if (key_note[key] != 0xff &&
-            (mode || !(keys & (1U << key)) ||
-             (key_note[key] != note && !(project_keys & (1U << key))) || key_track[key] != track)) {
+            (!(keys & (1U << key)) || key_track[key] != track ||
+             ((mode || key_note[key] != note) && !(project_keys & (1U << key))))) {
             if (!post((uint8_t)(0x80 + groove_midi_input_channel(key_track[key])), key_note[key], 0, 3))
                 return 0;
             key_note[key] = 0xff;
@@ -2668,8 +2733,13 @@ void groove_screen_control(void)
 {
     struct fm1_controls controls;
     fm1_controls_read(&controls);
-    if (shift_visible != smk37_shift()) {
-        shift_visible = smk37_shift();
+    unsigned shortcuts = smk37_shift();
+#ifdef SMK37_WHEEL_DEVICE
+    /* Redraw the footer even if the user keeps holding the shift key. */
+    if (smk37_cal_step) shortcuts = 0;
+#endif
+    if (shift_visible != shortcuts) {
+        shift_visible = shortcuts;
         saved_cache.shown_page = ~0U;
     }
     uint32_t now = fm1_millis(), key_down = controls.keys & ~previous_keys;
@@ -2915,7 +2985,8 @@ int groove_screen_preset(unsigned slot)
     if (slot >= GROOVE_PROJECT_SLOTS) return GROOVE_PROJECT_INVALID;
     struct groove_view view; groove_get_view(track, cursor, &view);
     preset_slot = slot; preset_bank = 1; preset_refresh();
-    return preset_load(view.playing, fm1_millis());
+    /* The workbench confirms replacement before sending this explicit command. */
+    return preset_load(view.playing, fm1_millis(), 1);
 }
 unsigned groove_screen_preset_position(void)
 {
